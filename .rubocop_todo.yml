@@ -32,3 +32,8 @@ Metrics/PerceivedComplexity:
 # URISchemes: http, https
 Layout/LineLength:
   Max: 137
+
+# Offense count: 1
+# Configuration parameters: CountComments, CountAsOne.
+Metrics/ClassLength:
+  Max: 103
