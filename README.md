@@ -124,7 +124,8 @@ Changing cards:
   LIST_NAME, to the top or bottom of the list the card is in. A card already in LIST_NAME is left alone
 * `bin/trello_tool due CARD 2027-01-12` or `--clear` -- sets the card's due date (noon UTC of that day), or removes
   it; the date it had is printed, so it can be put back
-* `bin/trello_tool label CARD NAME …` -- adds labels of the card's board to the card; ones already on it are reported
+* `bin/trello_tool label CARD NAME … (--remove)` -- adds labels of the card's board to the card (or with `--remove`
+  takes them off); ones already on it, or not there to remove, are reported
 * `bin/trello_tool attach CARD URL_OR_PATH (--name "…")` -- attaches a link, or uploads the file at that path. A
   link already attached is reported, not added again
 * `bin/trello_tool add_member CARD (MEMBER) (--remove)` -- adds a member of the card's board to the card (or with

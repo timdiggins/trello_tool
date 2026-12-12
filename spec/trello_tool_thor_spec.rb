@@ -499,6 +499,28 @@ RSpec.describe "TrelloToolThor" do
           .to output("labelled #{card_url} with ✨ Claude\nalready labelled bug: #{card_url}\n").to_stdout
       end
 
+      it "takes the named labels off with --remove" do
+        allow(card).to receive(:labels).and_return([bug, claude])
+        expect(card).to receive(:remove_label).with(bug)
+        expect(card).to receive(:remove_label).with(claude)
+        expect { thor(remove: true).label(card_url, "Bug", "✨ claude") }
+          .to output("removed bug, ✨ Claude from #{card_url}\n").to_stdout
+      end
+
+      it "reports a label that isn't on the card instead of removing it, and adds nothing" do
+        allow(card).to receive(:labels).and_return([bug])
+        expect(card).to receive(:remove_label).with(bug)
+        expect(card).not_to receive(:remove_label).with(claude)
+        expect(card).not_to receive(:add_label)
+        expect { thor(remove: true).label(card_url, "bug", "✨ Claude") }
+          .to output("removed bug from #{card_url}\nnot labelled ✨ Claude: #{card_url}\n").to_stdout
+      end
+
+      it "names the board's labels for an unknown one with --remove, changing nothing" do
+        expect(card).not_to receive(:remove_label)
+        expect { thor(remove: true).label(card_url, "nope") }.to raise_error(Thor::Error, /no label called "nope".*bug, ✨ Claude/)
+      end
+
       it "needs a name, and names the board's labels for an unknown one, changing nothing" do
         expect(card).not_to receive(:add_label)
         expect { thor.label(card_url) }.to raise_error(Thor::Error, /at least one label/)
