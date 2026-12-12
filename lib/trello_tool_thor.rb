@@ -332,7 +332,10 @@ class TrelloToolThor < Thor
     end
   end
 
-  desc "label CARD_ID_OR_URL NAME ...", "adds labels of the card's board to a card; labels already on it are reported, not errors"
+  desc "label CARD_ID_OR_URL NAME ... (--remove)",
+       "adds labels of the card's board to a card (or with --remove takes them off); labels already on it " \
+       "(or not on it to remove) are reported, not errors"
+  method_option :remove, type: :boolean, default: false, desc: "take the labels off instead"
 
   def label(card_id_or_url, *names)
     raise Thor::Error, "give at least one label name" if names.empty?
@@ -341,8 +344,13 @@ class TrelloToolThor < Thor
     labels = find_labels!(client.board_of(card), names)
     on_card_ids = card.labels.map(&:id)
     present, missing = labels.partition { |label| on_card_ids.include?(label.id) }
-    missing.each { |label| card.add_label(label) }
-    say_labelled(card, present, missing)
+    if options[:remove]
+      present.each { |label| card.remove_label(label) }
+      say_unlabelled(card, present, missing)
+    else
+      missing.each { |label| card.add_label(label) }
+      say_labelled(card, present, missing)
+    end
   end
 
   desc "attach CARD_ID_OR_URL URL_OR_PATH (--name TEXT)",
@@ -411,6 +419,13 @@ class TrelloToolThor < Thor
   def say_labelled(card, present, missing)
     say "labelled #{card.url} with #{missing.map(&:name).join(', ')}" if missing.any?
     say "already labelled #{present.map(&:name).join(', ')}: #{card.url}" if present.any?
+  end
+
+  # @param present [Array<Trello::Label>] labels just taken off
+  # @param missing [Array<Trello::Label>] labels the card didn't have
+  def say_unlabelled(card, present, missing)
+    say "removed #{present.map(&:name).join(', ')} from #{card.url}" if present.any?
+    say "not labelled #{missing.map(&:name).join(', ')}: #{card.url}" if missing.any?
   end
 
   # @param response [Trello::Response]

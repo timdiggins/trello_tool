@@ -12,6 +12,7 @@
   archive boards
 * a key in `trello_tool.yml` that this version doesn't know is reported and ignored, where it used to stop every
   command
+* added `label --remove` (takes labels off a card)
 
 ## [0.7.0] - 2026-10-15
 
