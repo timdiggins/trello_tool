@@ -1,3 +1,7 @@
+## [Unreleased]
+
+* dropped support for Ruby below 3.4.
+
 ## [0.7.0] - 2026-10-15
 
 * added `rename_checklist`
