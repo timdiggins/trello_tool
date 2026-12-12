@@ -13,6 +13,9 @@
 * a key in `trello_tool.yml` that this version doesn't know is reported and ignored, where it used to stop every
   command
 * added `label --remove` (takes labels off a card)
+* added `describe` (replaces a card's description from a file, or one part of it with `--replace OLD NEW`) and
+  `rename` (changes a card's title); both print what they replaced, and with `--require-label NAME` refuse a card
+  that doesn't have that label
 
 ## [0.7.0] - 2026-10-15
 

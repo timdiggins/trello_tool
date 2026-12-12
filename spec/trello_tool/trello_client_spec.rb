@@ -92,6 +92,13 @@ RSpec.describe TrelloTool::TrelloClient do
       trello_client.set_due(card, due: nil)
     end
 
+    it "sets a card's description, and its title" do
+      expect(trello_client.client).to receive(:put).with("/cards/c1", { desc: "# Why" })
+      trello_client.set_description(card, description: "# Why")
+      expect(trello_client.client).to receive(:put).with("/cards/c1", { name: "A better card" })
+      trello_client.rename_card(card, title: "A better card")
+    end
+
     it "sets a check item's state" do
       expect(trello_client.client).to receive(:put).with("/cards/c1/checkItem/i1", { state: "complete" })
       trello_client.set_check_item_state(card, { "id" => "i1" }, complete: true)

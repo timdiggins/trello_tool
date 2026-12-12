@@ -353,6 +353,39 @@ class TrelloToolThor < Thor
     end
   end
 
+  desc "describe CARD_ID_OR_URL (--file PATH | --replace OLD NEW) (--require-label NAME)",
+       "replaces a card's description with the file's text, or replaces OLD (which must be in it exactly once) " \
+       "with NEW; prints the description it replaced. With --require-label, only on a card that has that label"
+  method_option :file, type: :string, desc: "read the new description (markdown) from this file"
+  method_option :replace, type: :array, desc: "OLD NEW: the text to replace, and what to put in its place"
+  method_option :require_label, type: :string, desc: "refuse unless the card has this label"
+
+  def describe(card_id_or_url)
+    card = client.find_card(extract_card_id(card_id_or_url))
+    require_label!(card)
+    old = card.desc.to_s
+    client.set_description(card, description: new_description!(old))
+    return say("set the description of #{card.url} (it had none)") if old.empty?
+
+    say "replaced the description of #{card.url}. It was:"
+    say old
+  end
+
+  desc "rename CARD_ID_OR_URL NEW_TITLE (--require-label NAME)",
+       "changes a card's title, printing the one it had. With --require-label, only on a card that has that label"
+  method_option :require_label, type: :string, desc: "refuse unless the card has this label"
+
+  def rename(card_id_or_url, new_title)
+    title = new_title.to_s.strip
+    raise Thor::Error, "the new title is empty" if title.empty?
+
+    card = client.find_card(extract_card_id(card_id_or_url))
+    require_label!(card)
+    old = card.name
+    client.rename_card(card, title: title)
+    say "renamed #{old.inspect} to #{title.inspect}: #{card.url}"
+  end
+
   desc "attach CARD_ID_OR_URL URL_OR_PATH (--name TEXT)",
        "attaches a link to a card, or uploads a file when URL_OR_PATH is an existing file; " \
        "a link already attached is reported, not added again"
@@ -419,6 +452,51 @@ class TrelloToolThor < Thor
   def say_labelled(card, present, missing)
     say "labelled #{card.url} with #{missing.map(&:name).join(', ')}" if missing.any?
     say "already labelled #{present.map(&:name).join(', ')}: #{card.url}" if present.any?
+  end
+
+  # Stops unless the card has the --require-label label (when the option is given)
+  def require_label!(card)
+    name = options[:require_label]
+    return if name.nil?
+    raise Thor::Error, "--require-label is empty" if name.strip.empty?
+
+    names = card.labels.map { |label| label.name.to_s }
+    return if names.any? { |candidate| candidate.casecmp?(name) }
+
+    raise Thor::Error, "#{card.url} isn't labelled #{name.inspect} (its labels: #{names.empty? ? 'none' : names.join(', ')}); " \
+                       "nothing changed"
+  end
+
+  # @param old [String] the card's description
+  # @return [String] the description --file or --replace asks for
+  def new_description!(old)
+    raise Thor::Error, "give --file PATH or --replace OLD NEW, not both" if options[:file] && options[:replace]
+    raise Thor::Error, "give --file PATH or --replace OLD NEW" unless options[:file] || options[:replace]
+
+    description = options[:file] ? File.read(options[:file]) : replace_once!(old, *replace_option!)
+    raise Thor::Error, "the new description is empty" if description.strip.empty?
+
+    max = TrelloTool::TrelloClient::MAX_DESCRIPTION_LENGTH
+    return description if description.length <= max
+
+    raise Thor::Error, "the new description has #{description.length} characters; trello takes #{max}"
+  end
+
+  # @return [Array(String, String)] OLD and NEW of --replace
+  def replace_option!
+    old_text, new_text, *rest = Array(options[:replace])
+    raise Thor::Error, "give --replace OLD NEW: two texts, OLD not empty" if new_text.nil? || rest.any? || old_text.empty?
+
+    [old_text, new_text]
+  end
+
+  # @return [String] text with its one occurrence of old_text replaced by new_text, both taken literally
+  def replace_once!(text, old_text, new_text)
+    count = text.scan(old_text).size
+    return text.sub(old_text) { new_text } if count == 1
+
+    found = count.zero? ? "is not in the description" : "is in the description #{count} times"
+    raise Thor::Error, "#{old_text.inspect} #{found}; --replace needs it there exactly once. Nothing changed"
   end
 
   # @param present [Array<Trello::Label>] labels just taken off
