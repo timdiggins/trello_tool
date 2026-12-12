@@ -113,7 +113,9 @@ Changing cards:
   that was only just created)
 * `bin/trello_tool describe CARD --file card.md` or `--replace "old text" "new text"` -- replaces the card's
   description with the file's text, or one part of it (the old text has to be in the description exactly once;
-  both texts are taken literally). The description it replaced is printed, so it can be put back
+  both texts are taken literally, but one that starts with a dash directly followed by text, like `-x` or
+  `--x`, is read as an option: use `--file` for those). The description it replaced is printed, so it can be put
+  back
 * `bin/trello_tool rename CARD "New title"` -- changes the card's title, printing the one it had
 * `describe` and `rename` take `--require-label NAME` and then refuse a card that doesn't have that label: where
   agents run the tool, a rule can let them through only with, say, `--require-label "✨ Claude"`, so that they

@@ -1,4 +1,4 @@
-## [Unreleased]
+## [0.8.0] - 2026-12-12
 
 * dropped support for Ruby below 3.4.
 * added `due` (sets a card's due date, or with `--clear` removes it) and `create --due`
