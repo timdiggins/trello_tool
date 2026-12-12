@@ -82,12 +82,13 @@ The board:
 
 Reading cards:
 
-* `bin/trello_tool card CARD` -- one card as json (title, description, url, list, members, labels, checklists,
-  attachment urls, comments oldest first)
+* `bin/trello_tool card CARD` -- one card as json (title, description, url, list, members, labels, due date,
+  checklists, attachment urls, comments oldest first)
 * `bin/trello_tool search QUERY (BOARD_URL) (--json)` -- the unarchived cards matching a trello search, grouped by
   list. The query is trello's own, so `label:bug`, `list:"TO DO"` and the like work, and the last word matches as
   a prefix
-* `bin/trello_tool cards (BOARD_URL) (--json)` -- every unarchived card in the board, grouped by list
+* `bin/trello_tool cards (BOARD_URL) (--json)` -- every unarchived card in the board, grouped by list. Both
+  listings show a card's due date when it has one (`due` in the json)
 * `bin/trello_tool summarize_as_md`, `summarize_as_md_long`, `summarize_as_urls (LIST_NAME (BOARD_URL))` -- the
   cards of one list
 
@@ -95,7 +96,7 @@ Changing cards:
 
 * `bin/trello_tool comment CARD "text"` or `--file notes.md` -- adds a comment
 * `bin/trello_tool create (LIST_NAME (BOARD_URL)) --title "…" (--desc "…" | --desc-file card.md) (--label bug …)
-  (--top) (--force)` -- creates a card and prints it as json. Without LIST_NAME it goes in
+  (--due 2027-01-12) (--top) (--force)` -- creates a card and prints it as json. Without LIST_NAME it goes in
   `default_list_name_for_new_cards`. It first searches for an unarchived card with the same title and stops with
   that card's url if there is one (`--force` creates another; trello's search can lag a few seconds behind a card
   that was only just created)
@@ -110,6 +111,8 @@ Changing cards:
   destroys something, so keep it behind a prompt where agents run the tool
 * `bin/trello_tool move CARD (LIST_NAME (BOARD_URL)) (--top | --bottom)` -- to the bottom (or top) of a list; without
   LIST_NAME, to the top or bottom of the list the card is in. A card already in LIST_NAME is left alone
+* `bin/trello_tool due CARD 2027-01-12` or `--clear` -- sets the card's due date (noon UTC of that day), or removes
+  it; the date it had is printed, so it can be put back
 * `bin/trello_tool label CARD NAME …` -- adds labels of the card's board to the card; ones already on it are reported
 * `bin/trello_tool attach CARD URL_OR_PATH (--name "…")` -- attaches a link, or uploads the file at that path. A
   link already attached is reported, not added again

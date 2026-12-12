@@ -1,6 +1,9 @@
 ## [Unreleased]
 
 * dropped support for Ruby below 3.4.
+* added `due` (sets a card's due date, or with `--clear` removes it) and `create --due`
+* `card` also prints the card's due date and whether it is marked complete; `search` and `cards` show a due date
+  (`due` in the `--json` rows)
 
 ## [0.7.0] - 2026-10-15
 

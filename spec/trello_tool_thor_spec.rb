@@ -44,7 +44,8 @@ RSpec.describe "TrelloToolThor" do
                                     checklists: checklists, attachments: attachments,
                                     list: instance_double(Trello::List, name: "TO DO"),
                                     members: [instance_double(Trello::Member, username: "timdiggins", full_name: "Tim Diggins")],
-                                    labels: [instance_double(Trello::Label, name: "bug")])
+                                    labels: [instance_double(Trello::Label, name: "bug")],
+                                    due: Time.utc(2027, 1, 12, 12), due_complete: false)
     end
     let(:comments) { [{ author: "timdiggins", date: "2026-10-07T10:00:00.000Z", text: "Claude writes: done" }] }
 
@@ -92,6 +93,15 @@ RSpec.describe "TrelloToolThor" do
       )
     end
 
+    it "outputs the due date, and whether it is marked complete" do
+      expect(JSON.parse(output_of_card("aBcD1234"))).to include("due" => "2027-01-12T12:00:00Z", "due_complete" => false)
+    end
+
+    it "outputs a null due date for a card without one" do
+      allow(card).to receive(:due).and_return(nil)
+      expect(JSON.parse(output_of_card("aBcD1234"))).to include("due" => nil)
+    end
+
     it "accepts a card url instead of an id" do
       expect(JSON.parse(output_of_card("https://trello.com/c/aBcD1234/1-a-card"))).to include("title" => "A card")
     end
@@ -113,12 +123,14 @@ RSpec.describe "TrelloToolThor" do
     end
     let(:card) do
       instance_double(Trello::Card, id: "c1", name: "A card", desc: "", url: card_url, checklists: [steps], attachments: [],
-                                    board_id: "b1", list_id: "l1", list: triage, member_ids: [], members: [], labels: [])
+                                    board_id: "b1", list_id: "l1", list: triage, member_ids: [], members: [], labels: [],
+                                    due: nil, due_complete: false)
     end
     let(:tim) { instance_double(Trello::Member, id: "m1", username: "timdiggins", full_name: "Tim Diggins") }
     let(:dom) { instance_double(Trello::Member, id: "m2", username: "dominicf", full_name: "Dominic Freeman") }
     let(:found) do
-      [{ "name" => "Fix the snitch", "url" => "https://trello.com/c/one", "idList" => "l2", "labels" => [{ "name" => "bug" }] },
+      [{ "name" => "Fix the snitch", "url" => "https://trello.com/c/one", "idList" => "l2", "labels" => [{ "name" => "bug" }],
+         "due" => "2027-01-12T12:00:00.000Z" },
        { "name" => "Tidy up", "url" => "https://trello.com/c/two", "idList" => "l1", "labels" => [{ "name" => "" }] },
        { "name" => "In an archived list", "url" => "https://trello.com/c/three", "idList" => "gone", "labels" => [] }]
     end
@@ -139,14 +151,15 @@ RSpec.describe "TrelloToolThor" do
       it "prints the cards as markdown grouped by list, in board order, without cards of archived lists" do
         expect { thor.search("snitch") }.to output(
           "\n# Triage (1 cards)\n\n* [Tidy up](https://trello.com/c/two)\n" \
-          "\n# TO DO (1 cards)\n\n* [Fix the snitch](https://trello.com/c/one) [bug]\n\n"
+          "\n# TO DO (1 cards)\n\n* [Fix the snitch](https://trello.com/c/one) [bug] (due 2027-01-12)\n\n"
         ).to_stdout
       end
 
       it "prints json with --json" do
         expected = [
-          { "title" => "Tidy up", "url" => "https://trello.com/c/two", "list" => "Triage", "labels" => [] },
-          { "title" => "Fix the snitch", "url" => "https://trello.com/c/one", "list" => "TO DO", "labels" => ["bug"] }
+          { "title" => "Tidy up", "url" => "https://trello.com/c/two", "list" => "Triage", "labels" => [], "due" => nil },
+          { "title" => "Fix the snitch", "url" => "https://trello.com/c/one", "list" => "TO DO", "labels" => ["bug"],
+            "due" => "2027-01-12T12:00:00.000Z" }
         ]
         expect { thor(json: true).search("snitch") }.to output(satisfy { |json| JSON.parse(json) == expected }).to_stdout
       end
@@ -203,6 +216,13 @@ RSpec.describe "TrelloToolThor" do
         expect(client).to receive(:create_card).with(triage, title: "A card", description: "# Why\n\nbecause", top: true,
                                                              label_ids: ["lab1"]).and_return(created)
         expect { thor(title: "A card", desc_file: path, label: ["Bug"], top: true).create }.to output(/in "Triage"/).to_stdout
+      end
+
+      it "sets a due date with --due, and refuses one that isn't a date, creating nothing" do
+        expect(client).to receive(:create_card).with(todo, hash_including(title: "A card", due: "2027-01-12T12:00:00.000Z"))
+                                               .and_return(created)
+        expect { thor(title: "A card", due: "2027-01-12").create("TO DO") }.to output(/created/).to_stdout
+        expect { thor(title: "A card", due: "next week").create("TO DO") }.to raise_error(Thor::Error, /YYYY-MM-DD/)
       end
 
       it "needs a list when none is configured" do
@@ -305,6 +325,33 @@ RSpec.describe "TrelloToolThor" do
         expect { thor.move(card_url) }.to raise_error(Thor::Error, /LIST_NAME, --top or --bottom/)
         expect { thor(top: true, bottom: true).move(card_url, "TO DO") }.to raise_error(Thor::Error, /not both/)
         expect { thor.move(card_url, "Nowhere") }.to raise_error(Thor::Error, /no list called "Nowhere"/)
+      end
+    end
+
+    describe "#due" do
+      it "sets the due date (noon UTC of that day) and says there was none before" do
+        expect(client).to receive(:set_due).with(card, due: "2027-01-12T12:00:00.000Z")
+        expect { thor.due(card_url, "2027-01-12") }.to output("due 2027-01-12 (had no due date): #{card_url}\n").to_stdout
+      end
+
+      it "prints the date it replaced" do
+        allow(card).to receive(:due).and_return(Time.utc(2026, 12, 12, 12))
+        expect(client).to receive(:set_due).with(card, due: "2027-01-12T12:00:00.000Z")
+        expect { thor.due(card_url, "2027-01-12") }.to output("due 2027-01-12 (was 2026-12-12): #{card_url}\n").to_stdout
+      end
+
+      it "removes the due date with --clear" do
+        allow(card).to receive(:due).and_return(Time.utc(2026, 12, 12, 12))
+        expect(client).to receive(:set_due).with(card, due: nil)
+        expect { thor(clear: true).due(card_url) }.to output("cleared the due date (was 2026-12-12): #{card_url}\n").to_stdout
+      end
+
+      it "needs a date or --clear, not both, and a date that is one, changing nothing" do
+        expect(client).not_to receive(:set_due)
+        expect { thor.due(card_url) }.to raise_error(Thor::Error, /DATE \(YYYY-MM-DD\) or --clear/)
+        expect { thor(clear: true).due(card_url, "2027-01-12") }.to raise_error(Thor::Error, /not both/)
+        expect { thor.due(card_url, "12/01/2027") }.to raise_error(Thor::Error, /YYYY-MM-DD/)
+        expect { thor.due(card_url, "2027-02-30") }.to raise_error(Thor::Error, /YYYY-MM-DD/)
       end
     end
 

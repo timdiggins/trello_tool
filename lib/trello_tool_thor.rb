@@ -1,7 +1,9 @@
 # frozen_string_literal: true
 
+require "date"
 require "json"
 require "thor"
+require "time"
 require "trello_tool/configuration"
 require "trello_tool/health"
 require "trello_tool/trello_client"
@@ -96,7 +98,8 @@ class TrelloToolThor < Thor
   end
 
   desc "card CARD_ID_OR_URL",
-       "prints out a card as json (title, description, url, list, members, labels, checklists, attachment urls, comments)"
+       "prints out a card as json (title, description, url, list, members, labels, due date, checklists, " \
+       "attachment urls, comments)"
 
   def card(card_id_or_url)
     card = client.find_card(extract_card_id(card_id_or_url))
@@ -208,13 +211,15 @@ class TrelloToolThor < Thor
     say "commented on #{card.url}"
   end
 
-  desc "create (LIST_NAME (BOARD_URL)) --title TITLE (--desc TEXT | --desc-file PATH) (--label NAME ...) (--top) (--force)",
+  desc "create (LIST_NAME (BOARD_URL)) --title TITLE (--desc TEXT | --desc-file PATH) (--label NAME ...) " \
+       "(--due YYYY-MM-DD) (--top) (--force)",
        "creates a card at the bottom (or --top) of LIST_NAME (default: default_list_name_for_new_cards) and " \
        "prints it as json; stops if an unarchived card already has that title, unless --force"
   method_option :title, type: :string, required: true
   method_option :desc, type: :string, desc: "the description"
   method_option :desc_file, type: :string, desc: "read the description (markdown) from this file"
   method_option :label, type: :array, default: [], desc: "names of labels of the board"
+  method_option :due, type: :string, desc: "a due date, YYYY-MM-DD"
   method_option :top, type: :boolean, default: false, desc: "at the top of the list rather than the bottom"
   method_option :force, type: :boolean, default: false, desc: "create even if a card with this title exists"
 
@@ -227,9 +232,10 @@ class TrelloToolThor < Thor
     board = client.find_board(url)
     list = find_list!(board, list_name)
     label_ids = label_ids!(board, Array(options[:label]))
+    card_options = { title: title, description: description, top: options[:top] ? true : false, label_ids: label_ids }
+    card_options[:due] = due_time!(options[:due]) if options[:due]
     refuse_duplicate!(board, title) unless options[:force]
-    created = client.create_card(list, title: title, description: description, top: options[:top] ? true : false,
-                                       label_ids: label_ids)
+    created = client.create_card(list, **card_options)
     say "created #{created['url']} in #{list.name.inspect}"
     card(created["id"])
   end
@@ -273,6 +279,21 @@ class TrelloToolThor < Thor
 
     client.move_card(card, position: position, list: list)
     say "moved #{card.url} to the #{position} of #{list ? list.name.inspect : 'its list'}"
+  end
+
+  desc "due CARD_ID_OR_URL (YYYY-MM-DD) (--clear)",
+       "sets a card's due date (or with --clear removes it), printing the date it had"
+  method_option :clear, type: :boolean, default: false, desc: "remove the due date instead"
+
+  def due(card_id_or_url, date = nil)
+    raise Thor::Error, "give a DATE (YYYY-MM-DD) or --clear, not both" if date && options[:clear]
+    raise Thor::Error, "give a DATE (YYYY-MM-DD) or --clear" unless date || options[:clear]
+
+    due = due_time!(date) if date
+    card = client.find_card(extract_card_id(card_id_or_url))
+    previous = card.due ? "was #{card.due.utc.strftime('%Y-%m-%d')}" : "had no due date"
+    client.set_due(card, due: due)
+    say "#{due ? "due #{date}" : 'cleared the due date'} (#{previous}): #{card.url}"
   end
 
   desc "add_member CARD_ID_OR_URL (MEMBER) (--remove)",
@@ -409,7 +430,7 @@ class TrelloToolThor < Thor
     members.select { |member| member.full_name.to_s.downcase.include?(name.downcase) }
   end
 
-  # @param cards [Array<Hash>] as trello returns them ("name", "url", "idList", "labels"); cards whose list is
+  # @param cards [Array<Hash>] as trello returns them ("name", "url", "idList", "labels", "due"); cards whose list is
   #   archived (not among the board's lists) are left out
   def print_cards(board, cards)
     # in the board's list order
@@ -423,7 +444,10 @@ class TrelloToolThor < Thor
   def print_cards_as_markdown(rows)
     rows.group_by { |row| row[:list] }.each do |list_name, in_list|
       say "\n# #{list_name} (#{in_list.length} cards)\n\n"
-      in_list.each { |row| say "* [#{row[:title]}](#{row[:url]})#{row[:labels].map { |label| " [#{label}]" }.join}" }
+      in_list.each do |row|
+        due = " (due #{row[:due][0, 10]})" if row[:due]
+        say "* [#{row[:title]}](#{row[:url]})#{row[:labels].map { |label| " [#{label}]" }.join}#{due}"
+      end
     end
     say "\n"
   end
@@ -442,6 +466,16 @@ class TrelloToolThor < Thor
     options[:desc_file] ? File.read(options[:desc_file]) : options[:desc].to_s
   end
 
+  # @param date [String] YYYY-MM-DD
+  # @return [String] noon UTC of that day as an ISO 8601 time, so the card shows that date in any nearby time zone
+  def due_time!(date)
+    raise Thor::Error, "not a date (YYYY-MM-DD): #{date.inspect}" unless date.match?(/\A\d{4}-\d{2}-\d{2}\z/)
+
+    "#{Date.iso8601(date).iso8601}T12:00:00.000Z"
+  rescue Date::Error
+    raise Thor::Error, "not a date (YYYY-MM-DD): #{date.inspect}"
+  end
+
   # @return [String] "top" or "bottom" (the default when the card is going to another list)
   def position_option!(list_name)
     raise Thor::Error, "--top or --bottom, not both" if options[:top] && options[:bottom]
@@ -456,7 +490,7 @@ class TrelloToolThor < Thor
     return nil unless list
 
     { title: found["name"], url: found["url"], list: list.name,
-      labels: (found["labels"] || []).map { |label| label["name"].to_s }.reject(&:empty?) }
+      labels: (found["labels"] || []).map { |label| label["name"].to_s }.reject(&:empty?), due: found["due"] }
   end
 
   # the list of that name (exactly, or failing that the only one that differs just by case)
@@ -531,6 +565,8 @@ class TrelloToolThor < Thor
       list: card.list.name,
       members: card.members.map { |member| "#{member.username} (#{member.full_name})" },
       labels: card.labels.map(&:name),
+      due: card.due&.utc&.iso8601,
+      due_complete: card.due_complete ? true : false,
       checklists: card.checklists.map { |checklist| checklist_as_hash(checklist) },
       attachment_urls: card.attachments.map(&:url),
       comments: client.card_comments(card)

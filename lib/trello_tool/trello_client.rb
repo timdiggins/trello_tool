@@ -6,7 +6,7 @@ require "trello_tool/util"
 
 module TrelloTool
   # Wrapped client for trello adapting it to things we need it to do
-  class TrelloClient < SimpleDelegator
+  class TrelloClient < SimpleDelegator # rubocop:disable Metrics/ClassLength
     include TrelloTool::Util
 
     attr_reader :client, :configuration
@@ -68,11 +68,11 @@ module TrelloTool
     end
 
     # the card fields the listing commands need, as trello names them
-    CARD_FIELDS = "name,url,idList,labels,closed"
+    CARD_FIELDS = "name,url,idList,labels,closed,due"
 
     # Unarchived cards of a board matching a trello search (operators such as label: and list: work, and the
     # last word matches as a prefix)
-    # @return [Array<Hash>] cards as trello returns them: "name", "url", "idList", "labels"
+    # @return [Array<Hash>] cards as trello returns them: "name", "url", "idList", "labels", "due"
     def search_cards(board, query, limit: 50)
       response = client.get("/search", "query" => query, "idBoards" => board.id, "modelTypes" => "cards",
                                        "cards_limit" => limit.to_s, "card_fields" => CARD_FIELDS, "partial" => "true")
@@ -86,11 +86,18 @@ module TrelloTool
     end
 
     # @param list [Trello::List]
+    # @param due [String, nil] an ISO 8601 time
     # @return [Hash] the new card as trello returns it ("id", "url"...)
-    def create_card(list, title:, description: "", top: false, label_ids: [])
+    def create_card(list, title:, description: "", top: false, label_ids: [], due: nil) # rubocop:disable Metrics/ParameterLists
       body = { name: title, desc: description, idList: list.id, pos: top ? "top" : "bottom" }
       body[:idLabels] = label_ids.join(",") if label_ids.any?
+      body[:due] = due if due
       JSON.parse(client.post("/cards", body).body)
+    end
+
+    # @param due [String, nil] an ISO 8601 time, or nil to remove the due date
+    def set_due(card, due:)
+      client.put("/cards/#{card.id}", due: due || "null")
     end
 
     # @param item [Hash] a checklist's check item ("id", "name", "state")
