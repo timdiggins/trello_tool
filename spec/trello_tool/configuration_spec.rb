@@ -31,7 +31,9 @@ RSpec.describe TrelloTool::Configuration do
       divider_template: "[%s]",
       too_many_doing: 2,
       too_many_todo: 10,
-      default_list_name_for_new_cards: nil
+      default_list_name_for_new_cards: nil,
+      backlog_board_urls: [],
+      archive_board_urls: []
     }
   end
   let(:configured) do
@@ -72,6 +74,69 @@ RSpec.describe TrelloTool::Configuration do
     partial = TrelloTool::Configuration.new(fixture_path("root_dir_partial"))
     expect(full.to_h.keys).to contain_exactly(*partial.to_h.keys)
     expect(full.to_h.sort).to eq(partial.to_h.sort)
+  end
+
+  describe "boards" do
+    let(:main) { "https://trello.com/b/ybm8h8MC/robottesting" }
+    let(:archive_target) { "https://trello.com/b/oSBZkoUn/robottesting2" }
+    let(:backlogs) { ["https://trello.com/b/bAcKlOg1/backlog", "https://trello.com/b/bAcKlOg2/backlog-to-sort"] }
+    let(:older_archive) { "https://trello.com/b/aRcHiVe1/archive-2025" }
+
+    # the fixture has a key this version doesn't know, which is reported on stderr
+    def boards_configuration
+      config = nil
+      expect { config = TrelloTool::Configuration.new(fixture_path("root_dir_boards")) }
+        .to output(/ignoring unknown key "a_key_from_a_newer_version" in .*trello_tool.yml/).to_stderr
+      config
+    end
+
+    it "reads the backlog and archive boards, ignoring a key it doesn't know" do
+      config = boards_configuration
+      expect(config.backlog_board_urls).to eq(backlogs)
+      expect(config.archive_board_urls).to eq([archive_target, older_archive])
+      expect(config.main_board_url).to eq(main)
+    end
+
+    it "lists the boards by role, the archive target first among the archive boards and only once" do
+      expect(boards_configuration.board_urls_by_role)
+        .to eq("main" => [main], "backlog" => backlogs, "archive" => [archive_target, older_archive])
+    end
+
+    it "gives the boards a listing covers: main and backlog, only main, or with the archive boards" do
+      config = boards_configuration
+      expect(config.listing_board_urls).to eq([main, *backlogs])
+      expect(config.listing_board_urls(only_main: true)).to eq([main])
+      expect(config.listing_board_urls(include_archive: true)).to eq([main, *backlogs, archive_target, older_archive])
+    end
+
+    it "archives to the first of archive_board_urls when there is no archive_board_url" do
+      config = TrelloTool::Configuration.new(fixture_path("root_dir_good"))
+      config.archive_board_url = nil
+      config.archive_board_urls = [older_archive, archive_target]
+      expect(config.archive_board_url).to eq(older_archive)
+      expect(config.archive_board_urls).to eq([older_archive, archive_target])
+      expect(config.to_h).to include(archive_board_url: nil)
+    end
+
+    it "puts archive_board_url first among the archive boards, once, when both are given" do
+      config = TrelloTool::Configuration.new(fixture_path("root_dir_good"))
+      config.archive_board_urls = [older_archive, archive_target]
+      expect(config.archive_board_url).to eq(archive_target)
+      expect(config.archive_board_urls).to eq([archive_target, older_archive])
+      expect(config.to_h).to include(archive_board_urls: [older_archive, archive_target])
+    end
+
+    it "has no archive board when neither is given" do
+      config = TrelloTool::Configuration.new(ensure_tmp_dir)
+      expect(config.archive_board_url).to be_nil
+      expect(config.archive_board_urls).to eq([])
+    end
+
+    it "has just the main board to list, and the archive target, when no others are configured" do
+      config = TrelloTool::Configuration.new(fixture_path("root_dir_good"))
+      expect(config.listing_board_urls).to eq([main])
+      expect(config.board_urls_by_role).to eq("main" => [main], "backlog" => [], "archive" => [archive_target])
+    end
   end
 
   it "can output to a standard folder" do
