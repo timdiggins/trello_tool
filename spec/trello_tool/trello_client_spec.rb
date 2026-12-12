@@ -63,7 +63,7 @@ RSpec.describe TrelloTool::TrelloClient do
     end
 
     it "lists the board's visible cards in one request" do
-      expect(trello_client.client).to receive(:get).with("/boards/b1/cards/visible", "fields" => "name,url,idList,labels,closed")
+      expect(trello_client.client).to receive(:get).with("/boards/b1/cards/visible", "fields" => "name,url,idList,labels,closed,due")
                                                    .and_return(response([{ "name" => "a card" }]))
       expect(trello_client.open_cards(board)).to eq([{ "name" => "a card" }])
     end
@@ -76,6 +76,20 @@ RSpec.describe TrelloTool::TrelloClient do
       expect(trello_client.client).to receive(:post)
         .with("/cards", { name: "A card", desc: "why", idList: "l1", pos: "top", idLabels: "lab1,lab2" }).and_return(response({}))
       trello_client.create_card(list, title: "A card", description: "why", top: true, label_ids: %w[lab1 lab2])
+    end
+
+    it "creates a card with a due date" do
+      expect(trello_client.client).to receive(:post)
+        .with("/cards", { name: "A card", desc: "", idList: "l1", pos: "bottom", due: "2027-01-12T12:00:00.000Z" })
+        .and_return(response({}))
+      trello_client.create_card(list, title: "A card", due: "2027-01-12T12:00:00.000Z")
+    end
+
+    it "sets a card's due date, or clears it" do
+      expect(trello_client.client).to receive(:put).with("/cards/c1", { due: "2027-01-12T12:00:00.000Z" })
+      trello_client.set_due(card, due: "2027-01-12T12:00:00.000Z")
+      expect(trello_client.client).to receive(:put).with("/cards/c1", { due: "null" })
+      trello_client.set_due(card, due: nil)
     end
 
     it "sets a check item's state" do
