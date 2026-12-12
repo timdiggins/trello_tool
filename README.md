@@ -43,7 +43,7 @@ You will want to add this to your repo to allow this to be shared in your projec
 You need to configure a couple of things:
 
 * `main_board_url` - this will look something like "https://trello.com/b/sOmeBOarDiD/optional-board-name"
-* `archive_board_url`
+* `archive_board_url` (or `archive_board_urls`, see below, whose first board is then the one lists are archived to)
 
 You can also configure some defaults
 
@@ -57,6 +57,12 @@ You can also configure some defaults
 * `too_many_doing` = 2 
 * `too_many_todo` = 10
 * `default_list_name_for_new_cards` = (none) -- the list `create` puts a card in when no list is named, e.g. "Triage"
+* `backlog_board_urls` = [] -- further boards that `search` and `cards` cover along with the main board
+* `archive_board_urls` = [] -- the archive boards, covered by `search` and `cards` with
+  `--include-archive-boards`. Lists are archived to `archive_board_url`, or without that key to the first board
+  listed here; `archive_board_url` counts as an archive board whether or not it is listed here too
+
+A key the installed version doesn't know is reported on stderr and ignored.
 
 
 ### Trello Authorisation
@@ -71,12 +77,13 @@ You can also read more at https://github.com/jeremytregunna/ruby-trello
 ## Usage
 
 `bin/trello_tool help` lists every command and `bin/trello_tool help COMMAND` its options. Boards default to
-`main_board_url`; cards are given by id or url; lists, labels and checklists by name.
+`main_board_url` (for `search` and `cards`, to the main and backlog boards); cards are given by id or url; lists, labels and checklists by name.
 
 The board:
 
 * `bin/trello_tool health` -- checks whether the main board is "healthy"
 * `bin/trello_tool lists (BOARD_URL)` -- the lists of a board
+* `bin/trello_tool boards` -- the urls of the configured boards: main, backlog and archive
 * `bin/trello_tool release (VERSION)`, `archive`, `archive_last (N)` -- rename "next version" on release, and
   move old version lists to the archive board
 
@@ -84,11 +91,15 @@ Reading cards:
 
 * `bin/trello_tool card CARD` -- one card as json (title, description, url, list, members, labels, due date,
   checklists, attachment urls, comments oldest first)
-* `bin/trello_tool search QUERY (BOARD_URL) (--json)` -- the unarchived cards matching a trello search, grouped by
-  list. The query is trello's own, so `label:bug`, `list:"TO DO"` and the like work, and the last word matches as
-  a prefix
-* `bin/trello_tool cards (BOARD_URL) (--json)` -- every unarchived card in the board, grouped by list. Both
-  listings show a card's due date when it has one (`due` in the json)
+* `bin/trello_tool search QUERY (BOARD_URL | --only-main | --include-archive-boards) (--json)` -- the unarchived
+  cards matching a trello search, grouped by list. The query is trello's own, so `label:bug`, `list:"TO DO"` and
+  the like work, and the last word matches as a prefix
+* `bin/trello_tool cards (BOARD_URL | --only-main | --include-archive-boards) (--json)` -- every unarchived card,
+  grouped by list
+* Both listings cover the main board and the `backlog_board_urls` boards, grouped by board when there is more
+  than one (`--only-main` for the main board alone, `--include-archive-boards` for the archive boards as well),
+  or the one board at BOARD_URL. They show a card's due date when it has one, and the json rows carry `board`
+  and `due`
 * `bin/trello_tool summarize_as_md`, `summarize_as_md_long`, `summarize_as_urls (LIST_NAME (BOARD_URL))` -- the
   cards of one list
 

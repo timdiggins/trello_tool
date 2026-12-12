@@ -157,9 +157,10 @@ RSpec.describe "TrelloToolThor" do
 
       it "prints json with --json" do
         expected = [
-          { "title" => "Tidy up", "url" => "https://trello.com/c/two", "list" => "Triage", "labels" => [], "due" => nil },
-          { "title" => "Fix the snitch", "url" => "https://trello.com/c/one", "list" => "TO DO", "labels" => ["bug"],
-            "due" => "2027-01-12T12:00:00.000Z" }
+          { "title" => "Tidy up", "url" => "https://trello.com/c/two", "board" => "Main board", "list" => "Triage", "labels" => [],
+            "due" => nil },
+          { "title" => "Fix the snitch", "url" => "https://trello.com/c/one", "board" => "Main board", "list" => "TO DO",
+            "labels" => ["bug"], "due" => "2027-01-12T12:00:00.000Z" }
         ]
         expect { thor(json: true).search("snitch") }.to output(satisfy { |json| JSON.parse(json) == expected }).to_stdout
       end
@@ -174,6 +175,86 @@ RSpec.describe "TrelloToolThor" do
       it "prints every open card of the board" do
         expect(client).to receive(:open_cards).with(board).and_return(found)
         expect { thor.cards }.to output(/# Triage \(1 cards\).*Tidy up.*# TO DO \(1 cards\).*Fix the snitch/m).to_stdout
+      end
+    end
+
+    describe "listing across the configured boards" do
+      let(:main_url) { "https://trello.com/b/ybm8h8MC/robottesting" }
+      let(:backlog_url) { "https://trello.com/b/bAcKlOg1/backlog" }
+      let(:archive_url) { "https://trello.com/b/aRcHiVe1/archive-2025" }
+      let(:backlog) do
+        instance_double(Trello::Board, id: "b2", name: "Backlog", lists: [instance_double(Trello::List, id: "l9", name: "Someday")])
+      end
+      let(:archive) do
+        instance_double(Trello::Board, id: "b3", name: "Archive 2025", lists: [instance_double(Trello::List, id: "l8", name: "v1.2.3")])
+      end
+      let(:in_backlog) { [{ "name" => "Later", "url" => "https://trello.com/c/four", "idList" => "l9", "labels" => [] }] }
+      let(:in_archive) { [{ "name" => "Shipped", "url" => "https://trello.com/c/five", "idList" => "l8", "labels" => [] }] }
+
+      before do
+        configuration = TrelloToolThor.configuration
+        allow(configuration).to receive_messages(main_board_url: main_url, backlog_board_urls: [backlog_url],
+                                                 archive_board_url: archive_url, archive_board_urls: [archive_url])
+        allow(client).to receive(:find_board).with(main_url).and_return(board)
+        allow(client).to receive(:find_board).with(backlog_url).and_return(backlog)
+        allow(client).to receive(:find_board).with(archive_url).and_return(archive)
+        allow(client).to receive(:search_cards).with(board, "snitch").and_return(found)
+        allow(client).to receive(:search_cards).with(backlog, "snitch").and_return(in_backlog)
+      end
+
+      it "searches the main and backlog boards, grouping by board and then by list" do
+        expect { thor.search("snitch") }.to output(
+          "\n# Main board\n\n## Triage (1 cards)\n\n* [Tidy up](https://trello.com/c/two)\n" \
+          "\n## TO DO (1 cards)\n\n* [Fix the snitch](https://trello.com/c/one) [bug] (due 2027-01-12)\n" \
+          "\n# Backlog\n\n## Someday (1 cards)\n\n* [Later](https://trello.com/c/four)\n\n"
+        ).to_stdout
+      end
+
+      it "leaves out a board with nothing to show, and names the board in the json" do
+        allow(client).to receive(:search_cards).with(board, "snitch").and_return([])
+        expect { thor.search("snitch") }.to output("\n# Backlog\n\n## Someday (1 cards)\n\n* [Later](https://trello.com/c/four)\n\n").to_stdout
+        expected = [{ "title" => "Later", "url" => "https://trello.com/c/four", "board" => "Backlog", "list" => "Someday",
+                      "labels" => [], "due" => nil }]
+        expect { thor(json: true).search("snitch") }.to output(satisfy { |json| JSON.parse(json) == expected }).to_stdout
+      end
+
+      it "searches only the main board with --only-main, printing it as one board" do
+        expect(client).not_to receive(:search_cards).with(backlog, anything)
+        expect { thor(only_main: true).search("snitch") }.to output(/\A\n# Triage \(1 cards\).*# TO DO \(1 cards\)/m).to_stdout
+      end
+
+      it "searches the archive boards as well with --include-archive-boards" do
+        expect(client).to receive(:search_cards).with(archive, "snitch").and_return(in_archive)
+        expect { thor(include_archive_boards: true).search("snitch") }
+          .to output(/# Main board.*# Backlog.*# Archive 2025\n\n## v1.2.3 \(1 cards\)\n\n\* \[Shipped\]/m).to_stdout
+      end
+
+      it "searches one board alone when given its url" do
+        expect(client).not_to receive(:search_cards).with(board, anything)
+        expect { thor.search("snitch", backlog_url) }.to output("\n# Someday (1 cards)\n\n* [Later](https://trello.com/c/four)\n\n").to_stdout
+      end
+
+      it "refuses a board url with one of the flags, and both flags, searching nothing" do
+        expect(client).not_to receive(:search_cards)
+        expect { thor(only_main: true).search("snitch", backlog_url) }.to raise_error(Thor::Error, /BOARD_URL/)
+        expect { thor(only_main: true, include_archive_boards: true).search("snitch") }.to raise_error(Thor::Error, /not both/)
+      end
+
+      it "lists every card of the main and backlog boards" do
+        expect(client).to receive(:open_cards).with(board).and_return(found)
+        expect(client).to receive(:open_cards).with(backlog).and_return(in_backlog)
+        expect { thor.cards }.to output(/# Main board.*Tidy up.*Fix the snitch.*# Backlog\n\n## Someday.*Later/m).to_stdout
+      end
+
+      it "prints the configured boards by role, marking the one lists are archived to" do
+        allow(TrelloToolThor.configuration).to receive(:archive_board_urls)
+          .and_return([archive_url, "https://trello.com/b/aRcHiVe0/archive-2024"])
+        expect { thor.boards }.to output(
+          "\n# main (1 boards)\n\n* #{main_url}\n" \
+          "\n# backlog (1 boards)\n\n* #{backlog_url}\n" \
+          "\n# archive (2 boards)\n\n* #{archive_url} (lists are archived to this one)\n" \
+          "* https://trello.com/b/aRcHiVe0/archive-2024\n\n"
+        ).to_stdout
       end
     end
 

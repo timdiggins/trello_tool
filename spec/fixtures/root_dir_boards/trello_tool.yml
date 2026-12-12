@@ -1,0 +1,10 @@
+---
+main_board_url: "https://trello.com/b/ybm8h8MC/robottesting"
+archive_board_url: "https://trello.com/b/oSBZkoUn/robottesting2"
+backlog_board_urls:
+- "https://trello.com/b/bAcKlOg1/backlog"
+- "https://trello.com/b/bAcKlOg2/backlog-to-sort"
+archive_board_urls:
+- "https://trello.com/b/oSBZkoUn/robottesting2"
+- "https://trello.com/b/aRcHiVe1/archive-2025"
+a_key_from_a_newer_version: whatever

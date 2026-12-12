@@ -19,7 +19,9 @@ module TrelloTool
       divider_template: "[%s]",
       too_many_doing: 2,
       too_many_todo: 10,
-      default_list_name_for_new_cards: nil
+      default_list_name_for_new_cards: nil,
+      backlog_board_urls: [],
+      archive_board_urls: []
     }.freeze
   end
   Configuration = Struct.new(*DefaultConfiguration::DEFAULTS.keys, keyword_init: true) do
@@ -50,6 +52,31 @@ module TrelloTool
     def expected_list_names
       @expected_list_names ||= initial_list_names + [todo_list_name,
                                                      doing_list_name] + done_list_names + [next_version_list_name]
+    end
+
+    # @return [String, nil] the board lists are archived to: the archive_board_url key, or without it the first of
+    #   the archive_board_urls key
+    def archive_board_url
+      self[:archive_board_url] || Array(self[:archive_board_urls]).first
+    end
+
+    # @return [Array<String>] every archive board, starting with the one lists are archived to
+    def archive_board_urls
+      ([self[:archive_board_url]] + Array(self[:archive_board_urls])).compact.uniq
+    end
+
+    # @return [Hash{String => Array<String>}] the configured board urls under "main", "backlog" and "archive"
+    def board_urls_by_role
+      { "main" => [main_board_url].compact, "backlog" => Array(backlog_board_urls), "archive" => archive_board_urls }
+    end
+
+    # @return [Array<String>] the urls of the boards a listing covers: the main board and the backlog boards, or
+    #   only the main board, or the archive boards as well
+    def listing_board_urls(only_main: false, include_archive: false)
+      roles = ["main"]
+      roles << "backlog" unless only_main
+      roles << "archive" if include_archive
+      board_urls_by_role.values_at(*roles).flatten.uniq
     end
 
     def divider_list_name?(list_name)
@@ -94,9 +121,16 @@ module TrelloTool
 
     def load_from_config_file
       Psych.safe_load(File.read(config_file)).each do |key, value|
-        send("#{key}=", value)
+        if respond_to?("#{key}=")
+          send("#{key}=", value)
+        else
+          # a file written for a newer version must not stop every command
+          warn "trello_tool: ignoring unknown key #{key.inspect} in #{config_file}"
+        end
       end
       self.initial_list_names ||= []
+      self.backlog_board_urls ||= []
+      self[:archive_board_urls] ||= []
     end
   end
 end

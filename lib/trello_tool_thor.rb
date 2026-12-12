@@ -179,22 +179,39 @@ class TrelloToolThor < Thor
     say "\n"
   end
 
-  desc "search QUERY (BOARD_URL)",
-       "prints the unarchived cards matching a trello search, grouped by list " \
-       "(operators like label: and list: work) -- markdown, or --json"
-  method_option :json, type: :boolean, default: false, desc: "print json instead of markdown"
+  desc "boards", "prints the urls of the configured boards: main, backlog and archive"
 
-  def search(query, url = configuration.main_board_url)
-    board = client.find_board(url)
-    print_cards(board, client.search_cards(board, query))
+  def boards
+    configuration.board_urls_by_role.each do |role, urls|
+      say "\n# #{role} (#{urls.length} boards)\n\n"
+      urls.each do |url|
+        target = role == "archive" && url == configuration.archive_board_url
+        say "* #{url}#{' (lists are archived to this one)' if target}"
+      end
+    end
+    say "\n"
   end
 
-  desc "cards (BOARD_URL)", "prints every unarchived card in a board, grouped by list -- markdown, or --json"
+  desc "search QUERY (BOARD_URL | --only-main | --include-archive-boards)",
+       "prints the unarchived cards matching a trello search (operators like label: and list: work), grouped by " \
+       "list, in the main and backlog boards (grouped by board), or in BOARD_URL alone -- markdown, or --json"
   method_option :json, type: :boolean, default: false, desc: "print json instead of markdown"
+  method_option :only_main, type: :boolean, default: false, desc: "only the main board"
+  method_option :include_archive_boards, type: :boolean, default: false, desc: "the archive boards as well"
 
-  def cards(url = configuration.main_board_url)
-    board = client.find_board(url)
-    print_cards(board, client.open_cards(board))
+  def search(query, url = nil)
+    print_cards(listing_boards(url)) { |board| client.search_cards(board, query) }
+  end
+
+  desc "cards (BOARD_URL | --only-main | --include-archive-boards)",
+       "prints every unarchived card, grouped by list, in the main and backlog boards (grouped by board), or in " \
+       "BOARD_URL alone -- markdown, or --json"
+  method_option :json, type: :boolean, default: false, desc: "print json instead of markdown"
+  method_option :only_main, type: :boolean, default: false, desc: "only the main board"
+  method_option :include_archive_boards, type: :boolean, default: false, desc: "the archive boards as well"
+
+  def cards(url = nil)
+    print_cards(listing_boards(url)) { |board| client.open_cards(board) }
   end
 
   desc "comment CARD_ID_OR_URL (TEXT)", "adds a comment to a card (the text inline, or from --file)"
@@ -430,26 +447,61 @@ class TrelloToolThor < Thor
     members.select { |member| member.full_name.to_s.downcase.include?(name.downcase) }
   end
 
-  # @param cards [Array<Hash>] as trello returns them ("name", "url", "idList", "labels", "due"); cards whose list is
-  #   archived (not among the board's lists) are left out
-  def print_cards(board, cards)
-    # in the board's list order
-    rows = board.lists.flat_map { |list| cards.filter_map { |found| card_row(found, [list]) } }
-    return say(JSON.pretty_generate(rows)) if options[:json]
-    return say("no cards found") if rows.empty?
+  # @param url [String, nil] one board, or nil for the configured ones the options ask for
+  # @return [Array<Trello::Board>] the boards a listing command covers
+  def listing_boards(url)
+    scope = listing_scope!(url)
+    urls = url ? [url] : configuration.listing_board_urls(**scope)
+    raise Thor::Error, "set main_board_url in #{configuration.config_file}, or give a BOARD_URL" if urls.empty?
 
-    print_cards_as_markdown(rows)
+    urls.map { |board_url| client.find_board(board_url) }
   end
 
-  def print_cards_as_markdown(rows)
+  # @return [Hash{Symbol => Boolean}] only_main: and include_archive:, as the options ask
+  def listing_scope!(url)
+    scope = { only_main: options[:only_main] == true, include_archive: options[:include_archive_boards] == true }
+    raise Thor::Error, "--only-main or --include-archive-boards, not both" if scope.values.all?
+    raise Thor::Error, "give a BOARD_URL, or --only-main / --include-archive-boards, not both" if url && scope.values.any?
+
+    scope
+  end
+
+  # Prints the cards the block gives for each board (one request per board), grouped by list, and by board when
+  # there are several
+  # @param boards [Array<Trello::Board>]
+  # @yieldparam board [Trello::Board]
+  # @yieldreturn [Array<Hash>] cards as trello returns them ("name", "url", "idList", "labels", "due")
+  def print_cards(boards)
+    rows_by_board = boards.map { |board| [board, board_rows(board, yield(board))] }
+    rows = rows_by_board.flat_map(&:last)
+    return say(JSON.pretty_generate(rows)) if options[:json]
+    return say("no cards found") if rows.empty?
+    return print_lists_as_markdown(rows, "#") if boards.size == 1
+
+    rows_by_board.reject { |_board, in_board| in_board.empty? }.each do |board, in_board|
+      say "\n# #{board.name}\n"
+      print_lists_as_markdown(in_board, "##", last: false)
+    end
+    say "\n"
+  end
+
+  # @return [Array<Hash>] a row per card, in the board's list order; cards whose list is archived (not among the
+  #   board's lists) are left out
+  def board_rows(board, cards)
+    board.lists.flat_map { |list| cards.filter_map { |found| card_row(found, board, [list]) } }
+  end
+
+  # @param heading [String] the markdown heading marker for a list
+  # @param last [Boolean] whether these are the last lists printed, which a blank line follows
+  def print_lists_as_markdown(rows, heading, last: true)
     rows.group_by { |row| row[:list] }.each do |list_name, in_list|
-      say "\n# #{list_name} (#{in_list.length} cards)\n\n"
+      say "\n#{heading} #{list_name} (#{in_list.length} cards)\n\n"
       in_list.each do |row|
         due = " (due #{row[:due][0, 10]})" if row[:due]
         say "* [#{row[:title]}](#{row[:url]})#{row[:labels].map { |label| " [#{label}]" }.join}#{due}"
       end
     end
-    say "\n"
+    say "\n" if last
   end
 
   def title_option!
@@ -485,11 +537,11 @@ class TrelloToolThor < Thor
   end
 
   # @return [Hash, nil] nil when the card's list isn't one of lists
-  def card_row(found, lists)
+  def card_row(found, board, lists)
     list = lists.detect { |candidate| candidate.id == found["idList"] }
     return nil unless list
 
-    { title: found["name"], url: found["url"], list: list.name,
+    { title: found["name"], url: found["url"], board: board.name, list: list.name,
       labels: (found["labels"] || []).map { |label| label["name"].to_s }.reject(&:empty?), due: found["due"] }
   end
 

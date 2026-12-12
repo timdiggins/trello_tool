@@ -4,6 +4,14 @@
 * added `due` (sets a card's due date, or with `--clear` removes it) and `create --due`
 * `card` also prints the card's due date and whether it is marked complete; `search` and `cards` show a due date
   (`due` in the `--json` rows)
+* added the `backlog_board_urls` and `archive_board_urls` configuration keys, and `boards` (prints the configured
+  boards by role)
+* `archive_board_url` is optional: without it lists are archived to the first of `archive_board_urls`
+* `search` and `cards` without a BOARD_URL cover the main board and the backlog boards, grouped by board
+  (`board` in the `--json` rows); `--only-main` keeps to the main board, `--include-archive-boards` adds the
+  archive boards
+* a key in `trello_tool.yml` that this version doesn't know is reported and ignored, where it used to stop every
+  command
 
 ## [0.7.0] - 2026-10-15
 
