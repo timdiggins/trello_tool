@@ -528,6 +528,89 @@ RSpec.describe "TrelloToolThor" do
       end
     end
 
+    describe "#describe" do
+      let(:claude) { instance_double(Trello::Label, id: "lab2", name: "✨ Claude") }
+      let(:old_description) { "# Why\n\nsee plans/2026-10-09_old and plans/2026-10-10_other\n" }
+
+      before { allow(card).to receive(:desc).and_return(old_description) }
+
+      def description_file(text)
+        File.join(@target_dir, "card.md").tap { |path| File.write(path, text) }
+      end
+
+      it "replaces the description from --file, printing the one it replaced" do
+        expect(client).to receive(:set_description).with(card, description: "# Why\n\nnew")
+        expect { thor(file: description_file("# Why\n\nnew")).describe(card_url) }
+          .to output("replaced the description of #{card_url}. It was:\n#{old_description}").to_stdout
+      end
+
+      it "says so when the card had no description" do
+        allow(card).to receive(:desc).and_return("")
+        expect(client).to receive(:set_description).with(card, description: "new")
+        expect { thor(file: description_file("new")).describe(card_url) }
+          .to output("set the description of #{card_url} (it had none)\n").to_stdout
+      end
+
+      it "changes one part with --replace OLD NEW, taking NEW literally" do
+        expect(client).to receive(:set_description)
+          .with(card, description: "# Why\n\nsee plans/archived/\\0 and plans/2026-10-10_other\n")
+        expect { thor(replace: ["plans/2026-10-09_old", "plans/archived/\\0"]).describe(card_url) }
+          .to output(/\Areplaced the description of #{Regexp.escape(card_url)}\. It was:\n# Why/).to_stdout
+      end
+
+      it "refuses --replace unless OLD is there exactly once, changing nothing" do
+        expect(client).not_to receive(:set_description)
+        expect { thor(replace: %w[nowhere x]).describe(card_url) }.to raise_error(Thor::Error, /"nowhere" is not in the description/)
+        expect { thor(replace: ["plans/", "x"]).describe(card_url) }
+          .to raise_error(Thor::Error, %r{"plans/" is in the description 2 times})
+        expect { thor(replace: ["only-one"]).describe(card_url) }.to raise_error(Thor::Error, /--replace OLD NEW/)
+        expect { thor(replace: ["", "x"]).describe(card_url) }.to raise_error(Thor::Error, /--replace OLD NEW/)
+      end
+
+      it "needs --file or --replace, not both, and a description that isn't empty or too long" do
+        expect(client).not_to receive(:set_description)
+        expect { thor.describe(card_url) }.to raise_error(Thor::Error, /--file PATH or --replace OLD NEW/)
+        expect { thor(file: "x.md", replace: %w[a b]).describe(card_url) }.to raise_error(Thor::Error, /not both/)
+        expect { thor(file: description_file(" \n")).describe(card_url) }.to raise_error(Thor::Error, /description is empty/)
+        expect { thor(file: description_file("x" * 16_385)).describe(card_url) }.to raise_error(Thor::Error, /16384/)
+      end
+
+      it "refuses a card without the --require-label label, naming the labels it has" do
+        allow(card).to receive(:labels).and_return([bug])
+        expect(client).not_to receive(:set_description)
+        expect { thor(file: description_file("new"), require_label: "✨ Claude").describe(card_url) }
+          .to raise_error(Thor::Error, /isn't labelled "✨ Claude" \(its labels: bug\)/)
+        expect { thor(file: description_file("new"), require_label: " ").describe(card_url) }
+          .to raise_error(Thor::Error, /--require-label is empty/)
+      end
+
+      it "goes ahead on a card that has the --require-label label, whatever its case" do
+        allow(card).to receive(:labels).and_return([bug, claude])
+        expect(client).to receive(:set_description).with(card, description: "new")
+        expect { thor(file: description_file("new"), require_label: "✨ claude").describe(card_url) }.to output(/replaced/).to_stdout
+      end
+    end
+
+    describe "#rename" do
+      it "changes the card's title, printing the one it had" do
+        expect(client).to receive(:rename_card).with(card, title: "A better card")
+        expect { thor.rename(card_url, " A better card ") }.to output(%(renamed "A card" to "A better card": #{card_url}\n)).to_stdout
+      end
+
+      it "refuses an empty title, and a card without the --require-label label, changing nothing" do
+        expect(client).not_to receive(:rename_card)
+        expect { thor.rename(card_url, " ") }.to raise_error(Thor::Error, /new title is empty/)
+        expect { thor(require_label: "✨ Claude").rename(card_url, "x") }
+          .to raise_error(Thor::Error, /isn't labelled "✨ Claude" \(its labels: none\)/)
+      end
+
+      it "goes ahead on a card that has the --require-label label" do
+        allow(card).to receive(:labels).and_return([bug])
+        expect(client).to receive(:rename_card).with(card, title: "x")
+        expect { thor(require_label: "Bug").rename(card_url, "x") }.to output(/renamed/).to_stdout
+      end
+    end
+
     describe "#attach" do
       let(:pr_url) { "https://github.com/org/repo/pull/1" }
 

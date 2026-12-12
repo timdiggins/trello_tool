@@ -100,6 +100,19 @@ module TrelloTool
       client.put("/cards/#{card.id}", due: due || "null")
     end
 
+    # trello's limit on a card's description
+    MAX_DESCRIPTION_LENGTH = 16_384
+
+    # @param description [String] markdown
+    def set_description(card, description:)
+      client.put("/cards/#{card.id}", desc: description)
+    end
+
+    # @param title [String]
+    def rename_card(card, title:)
+      client.put("/cards/#{card.id}", name: title)
+    end
+
     # @param item [Hash] a checklist's check item ("id", "name", "state")
     def set_check_item_state(card, item, complete:)
       client.put("/cards/#{card.id}/checkItem/#{item['id']}", state: complete ? "complete" : "incomplete")
