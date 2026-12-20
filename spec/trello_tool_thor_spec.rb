@@ -109,8 +109,8 @@ RSpec.describe "TrelloToolThor" do
 
   describe "card commands" do
     let(:client) { instance_double(TrelloTool::TrelloClient) }
-    let(:triage) { instance_double(Trello::List, id: "l1", name: "Triage") }
-    let(:todo) { instance_double(Trello::List, id: "l2", name: "TO DO") }
+    let(:triage) { instance_double(Trello::List, id: "l1", name: "Triage", board_id: "b1") }
+    let(:todo) { instance_double(Trello::List, id: "l2", name: "TO DO", board_id: "b1") }
     let(:bug) { instance_double(Trello::Label, id: "lab1", name: "bug") }
     let(:board) do
       instance_double(Trello::Board, id: "b1", name: "Main board", lists: [triage, todo], labels: [bug])
@@ -406,6 +406,27 @@ RSpec.describe "TrelloToolThor" do
         expect { thor.move(card_url) }.to raise_error(Thor::Error, /LIST_NAME, --top or --bottom/)
         expect { thor(top: true, bottom: true).move(card_url, "TO DO") }.to raise_error(Thor::Error, /not both/)
         expect { thor.move(card_url, "Nowhere") }.to raise_error(Thor::Error, /no list called "Nowhere"/)
+      end
+
+      context "with a card on another board" do
+        let(:elsewhere_url) { "https://trello.com/c/eF567890/9-elsewhere" }
+        let(:elsewhere) { instance_double(Trello::Card, id: "c9", url: elsewhere_url, board_id: "b9", list_id: "l9") }
+
+        before do
+          allow(client).to receive(:find_card).with("eF567890").and_return(elsewhere)
+        end
+
+        it "refuses to move it across boards unless the list's board is named explicitly" do
+          expect(client).not_to receive(:move_card)
+          expect { thor.move(elsewhere_url, "TO DO") }
+            .to raise_error(Thor::Error, /"TO DO" is on a different board than the card.*BOARD_URL/)
+        end
+
+        it "moves it across boards when the list's board is named" do
+          expect(client).to receive(:move_card).with(elsewhere, position: "bottom", list: todo)
+          expect { thor.move(elsewhere_url, "TO DO", "https://trello.com/b/b1/main") }
+            .to output(/moved #{elsewhere_url} to the bottom of "TO DO"/).to_stdout
+        end
       end
     end
 

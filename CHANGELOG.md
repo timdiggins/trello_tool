@@ -1,3 +1,10 @@
+## [0.8.1] - 2026-12-20
+
+* `move` to a list on another board works when its BOARD_URL is given: the request now names the
+  destination board, where Trello used to refuse the list as not on the card's board. Without a
+  BOARD_URL a cross-board move is refused (the bare form means the main board's list, which used
+  to fail at Trello and would otherwise now move the card off its board by surprise)
+
 ## [0.8.0] - 2026-12-12
 
 * dropped support for Ruby below 3.4.

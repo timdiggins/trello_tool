@@ -288,10 +288,10 @@ class TrelloToolThor < Thor
   method_option :top, type: :boolean, default: false
   method_option :bottom, type: :boolean, default: false
 
-  def move(card_id_or_url, list_name = nil, url = configuration.main_board_url)
+  def move(card_id_or_url, list_name = nil, url = nil)
     position = position_option!(list_name)
     card = client.find_card(extract_card_id(card_id_or_url))
-    list = find_list!(client.find_board(url), list_name) if list_name
+    list = destination_list!(card, list_name, url) if list_name
     return say("already in #{list.name.inspect}: #{card.url}") if list && card.list_id == list.id
 
     client.move_card(card, position: position, list: list)
@@ -636,6 +636,18 @@ class TrelloToolThor < Thor
 
     { title: found["name"], url: found["url"], board: board.name, list: list.name,
       labels: (found["labels"] || []).map { |label| label["name"].to_s }.reject(&:empty?), due: found["due"] }
+  end
+
+  # the list a card is moving to: without a url it is the main board's, and then the
+  # card must already be on that board, so a bare LIST_NAME never changes the card's board
+  # @return [Trello::List]
+  def destination_list!(card, list_name, url)
+    list = find_list!(client.find_board(url || configuration.main_board_url), list_name)
+    if list.board_id != card.board_id && url.nil?
+      raise Thor::Error, "#{list.name.inspect} is on a different board than the card: " \
+                         "give its BOARD_URL (move CARD LIST_NAME BOARD_URL) to move the card across"
+    end
+    list
   end
 
   # the list of that name (exactly, or failing that the only one that differs just by case)

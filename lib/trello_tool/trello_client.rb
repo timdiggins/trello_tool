@@ -165,7 +165,12 @@ module TrelloTool
     # @param list [Trello::List, nil] nil to reposition the card within its list
     def move_card(card, position:, list: nil)
       body = { pos: position }
-      body[:idList] = list.id if list
+      if list
+        body[:idList] = list.id
+        # a move to a list on another board must name that board too, or Trello
+        # refuses the list as not on the card's board
+        body[:idBoard] = list.board_id if list.board_id != card.board_id
+      end
       client.put("/cards/#{card.id}", body)
     end
 

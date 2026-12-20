@@ -47,8 +47,8 @@ RSpec.describe TrelloTool::TrelloClient do
   describe "cards" do
     let(:trello_client) { TrelloTool::TrelloClient.new(configuration) }
     let(:board) { instance_double(Trello::Board, id: "b1") }
-    let(:list) { instance_double(Trello::List, id: "l1") }
-    let(:card) { instance_double(Trello::Card, id: "c1") }
+    let(:list) { instance_double(Trello::List, id: "l1", board_id: "b1") }
+    let(:card) { instance_double(Trello::Card, id: "c1", board_id: "b1") }
 
     # what Trello::Client#get / #post return: a response, whose body is the json
     def response(data)
@@ -111,6 +111,12 @@ RSpec.describe TrelloTool::TrelloClient do
       trello_client.move_card(card, position: "top", list: list)
       expect(trello_client.client).to receive(:put).with("/cards/c1", { pos: "bottom" })
       trello_client.move_card(card, position: "bottom")
+    end
+
+    it "names the destination board when moving a card to a list on another board" do
+      other_board_list = instance_double(Trello::List, id: "l2", board_id: "b2")
+      expect(trello_client.client).to receive(:put).with("/cards/c1", { pos: "top", idList: "l2", idBoard: "b2" })
+      trello_client.move_card(card, position: "top", list: other_board_list)
     end
   end
 end
