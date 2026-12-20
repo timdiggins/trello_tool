@@ -129,8 +129,10 @@ Changing cards:
 * `bin/trello_tool rename_checklist CARD "Name" "New name"` -- renames the card's checklist of that name
 * `bin/trello_tool remove_item CARD "item text" (--checklist NAME)` -- deletes that item. The one command that
   destroys something, so keep it behind a prompt where agents run the tool
-* `bin/trello_tool move CARD (LIST_NAME (BOARD_URL)) (--top | --bottom)` -- to the bottom (or top) of a list; without
-  LIST_NAME, to the top or bottom of the list the card is in. A card already in LIST_NAME is left alone
+* `bin/trello_tool move CARD (LIST_NAME (BOARD_URL)) (--top | --bottom)` -- to the bottom (or top) of a list, on
+  the card's board or another; without LIST_NAME, to the top or bottom of the list the card is in. A card already
+  in LIST_NAME is left alone. Without a BOARD_URL the list is the main board's, and a move that would change the
+  card's board is refused: name the BOARD_URL to move a card across boards
 * `bin/trello_tool due CARD 2027-01-12` or `--clear` -- sets the card's due date (noon UTC of that day), or removes
   it; the date it had is printed, so it can be put back
 * `bin/trello_tool label CARD NAME … (--remove)` -- adds labels of the card's board to the card (or with `--remove`
